@@ -3,6 +3,47 @@ import Network
 import Darwin
 
 enum NetworkTester {
+    /// 检验当前系统是否开启了代理（HTTP/HTTPS/SOCKS 系统代理或活跃代理虚拟网卡）
+    static func detectSystemProxyStatus() -> (hasProxy: Bool, detailZh: String, detailEn: String) {
+        if let dict = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] {
+            let httpOn = (dict[kCFNetworkProxiesHTTPEnable as String] as? Int) == 1
+            let httpsOn = (dict[kCFNetworkProxiesHTTPSEnable as String] as? Int) == 1
+            let socksOn = (dict[kCFNetworkProxiesSOCKSEnable as String] as? Int) == 1
+            if httpOn || httpsOn || socksOn {
+                return (true, "检测到系统代理，自动使用系统代理测速", "System proxy detected, testing via proxy")
+            }
+        }
+
+        // 检查是否存在代理软件常见的 TUN 虚拟网卡且分配了 198.18.0.0/15 等代理地址
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        if getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr {
+            defer { freeifaddrs(ifaddr) }
+            var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+            while let current = ptr {
+                let flags = Int32(current.pointee.ifa_flags)
+                if (flags & IFF_UP) != 0 && (flags & IFF_RUNNING) != 0,
+                   let addr = current.pointee.ifa_addr,
+                   addr.pointee.sa_family == UInt8(AF_INET) {
+                    let name = String(cString: current.pointee.ifa_name)
+                    if name.hasPrefix("utun") {
+                        var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                        if getnameinfo(addr, socklen_t(addr.pointee.sa_len),
+                                       &hostname, socklen_t(hostname.count),
+                                       nil, 0, NI_NUMERICHOST) == 0 {
+                            let ip = String(cString: hostname)
+                            if isProxyFakeIP(ip) || ip.hasPrefix("198.18.") || ip.hasPrefix("100.64.") {
+                                return (true, "检测到代理虚拟网卡，自动使用系统代理测速", "Proxy TUN detected, testing via proxy")
+                            }
+                        }
+                    }
+                }
+                ptr = current.pointee.ifa_next
+            }
+        }
+
+        return (false, "未检测到系统代理，自动使用直连测速", "No system proxy detected, testing via direct connection")
+    }
+
     /// 判断 IPv4 是否落在 198.18.0.0/15（常见代理软件 TUN 虚拟网卡网段）
     static func isProxyFakeIP(_ ip: String) -> Bool {
         var addr = in_addr()
@@ -12,8 +53,8 @@ enum NetworkTester {
         return (hostOrder & 0xFFFE0000) == 0xC6120000
     }
 
-    /// 获取本机活跃物理网卡名称与 IPv4 地址（如 en0）
-    static func getPhysicalInterfaceInfo() -> (name: String, ip: String)? {
+    /// 获取本机活跃物理网卡名称、IPv4 地址与内核接口索引（如 en0）
+    static func getPhysicalInterfaceInfo() -> (name: String, ip: String, index: UInt32)? {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return nil }
         defer { freeifaddrs(ifaddr) }
@@ -29,7 +70,6 @@ enum NetworkTester {
                let addr = current.pointee.ifa_addr,
                addr.pointee.sa_family == UInt8(AF_INET) {
                 let name = String(cString: current.pointee.ifa_name)
-                // 物理网卡通常是 en0, en1 等，排除 utun, awdl, llw, bridge
                 if name.hasPrefix("en") {
                     var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                     if getnameinfo(addr, socklen_t(addr.pointee.sa_len),
@@ -37,7 +77,8 @@ enum NetworkTester {
                                    nil, 0, NI_NUMERICHOST) == 0 {
                         let ip = String(cString: hostname)
                         if !ip.hasPrefix("169.254.") {
-                            return (name, ip)
+                            let idx = if_nametoindex(name)
+                            return (name, ip, idx)
                         }
                     }
                 }
@@ -45,6 +86,23 @@ enum NetworkTester {
             ptr = current.pointee.ifa_next
         }
         return nil
+    }
+
+    /// 在 BSD Socket 上强制绑定物理网卡（IP_BOUND_IF），无视 TUN 虚拟网卡全局路由
+    private static func bindSocketToPhysicalInterface(_ sock: Int32) {
+        guard let phys = getPhysicalInterfaceInfo(), phys.index > 0 else { return }
+        var ifIndex = phys.index
+        setsockopt(sock, IPPROTO_IP, IP_BOUND_IF, &ifIndex, socklen_t(MemoryLayout<UInt32>.size))
+
+        var localAddr = sockaddr_in()
+        localAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        localAddr.sin_family = sa_family_t(AF_INET)
+        inet_pton(AF_INET, phys.ip, &localAddr.sin_addr)
+        withUnsafePointer(to: &localAddr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                _ = bind(sock, saPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
     }
 
     /// 异步解析域名到 IPv4 地址（避免阻塞并发线程池）
@@ -128,17 +186,7 @@ enum NetworkTester {
         guard sock >= 0 else { return nil }
         defer { close(sock) }
 
-        if let phys = getPhysicalInterfaceInfo() {
-            var localAddr = sockaddr_in()
-            localAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-            localAddr.sin_family = sa_family_t(AF_INET)
-            inet_pton(AF_INET, phys.ip, &localAddr.sin_addr)
-            withUnsafePointer(to: &localAddr) { ptr in
-                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
-                    _ = bind(sock, saPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
-                }
-            }
-        }
+        bindSocketToPhysicalInterface(sock)
 
         var tv = timeval(tv_sec: 1, tv_usec: 0)
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
@@ -203,22 +251,17 @@ enum NetworkTester {
         return nil
     }
 
-    /// TCP 连接测速（使用 NWConnection，支持绑定物理网卡）
+    /// TCP 连接测速（强制直连时使用 BSD Socket + IP_BOUND_IF 绕过 TUN，否则走 NWConnection）
     private static func measureTCP(
         host: String,
         port: UInt16,
         channel: NetworkChannel,
         timeoutMs: Int
     ) async -> Double? {
-        let params = NWParameters.tcp
-        if channel == .physicalDirect, let phys = getPhysicalInterfaceInfo() {
-            // 绑定到物理网卡的本地端点，并禁止走虚拟隧道接口
-            params.requiredLocalEndpoint = NWEndpoint.hostPort(
-                host: NWEndpoint.Host(phys.ip),
-                port: .any
-            )
-            params.prohibitedInterfaceTypes = [.other]
+        if channel == .physicalDirect {
+            return await measureTCPDirectSocket(ip: host, port: port, timeoutMs: timeoutMs)
         }
+        let params = NWParameters.tcp
 
         let endpoint = NWEndpoint.hostPort(
             host: NWEndpoint.Host(host),
@@ -273,16 +316,8 @@ enum NetworkTester {
                 }
                 defer { close(sock) }
 
-                if channel == .physicalDirect, let phys = getPhysicalInterfaceInfo() {
-                    var localAddr = sockaddr_in()
-                    localAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-                    localAddr.sin_family = sa_family_t(AF_INET)
-                    inet_pton(AF_INET, phys.ip, &localAddr.sin_addr)
-                    withUnsafePointer(to: &localAddr) { ptr in
-                        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
-                            _ = bind(sock, saPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
-                        }
-                    }
+                if channel == .physicalDirect {
+                    bindSocketToPhysicalInterface(sock)
                 }
 
                 var tv = timeval(
@@ -362,6 +397,66 @@ enum NetworkTester {
             sum = (sum & 0xFFFF) + (sum >> 16)
         }
         return ~UInt16(sum & 0xFFFF)
+    }
+
+    /// 强制绑定物理网卡（IP_BOUND_IF）的非阻塞 TCP 握手测速，彻底绕过代理 TUN 全局路由
+    private static func measureTCPDirectSocket(ip: String, port: UInt16, timeoutMs: Int) async -> Double? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+                guard sock >= 0 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                defer { close(sock) }
+
+                bindSocketToPhysicalInterface(sock)
+
+                let flags = fcntl(sock, F_GETFL, 0)
+                _ = fcntl(sock, F_SETFL, flags | O_NONBLOCK)
+
+                var destAddr = sockaddr_in()
+                destAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                destAddr.sin_family = sa_family_t(AF_INET)
+                destAddr.sin_port = port.bigEndian
+                guard inet_pton(AF_INET, ip, &destAddr.sin_addr) == 1 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                let start = DispatchTime.now()
+                let res = withUnsafePointer(to: &destAddr) { ptr in
+                    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                        connect(sock, saPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+
+                if res == 0 {
+                    let nano = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
+                    continuation.resume(returning: Double(nano) / 1_000_000.0)
+                    return
+                }
+
+                guard errno == EINPROGRESS else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                var pfd = pollfd(fd: sock, events: Int16(POLLOUT), revents: 0)
+                let pollRes = poll(&pfd, 1, Int32(timeoutMs))
+                if pollRes > 0 {
+                    var soError: Int32 = 0
+                    var len = socklen_t(MemoryLayout<Int32>.size)
+                    getsockopt(sock, SOL_SOCKET, SO_ERROR, &soError, &len)
+                    if soError == 0 {
+                        let nano = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
+                        continuation.resume(returning: Double(nano) / 1_000_000.0)
+                        return
+                    }
+                }
+                continuation.resume(returning: nil)
+            }
+        }
     }
 }
 
