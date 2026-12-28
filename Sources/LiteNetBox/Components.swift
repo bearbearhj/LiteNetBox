@@ -103,58 +103,82 @@ struct SparklineView: View {
     }
 }
 
-/// 弹窗统一的深邃渐变背景
-private struct SheetAtmosphericBackground: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.09, green: 0.10, blue: 0.16),
-                    Color(red: 0.12, green: 0.11, blue: 0.21),
-                    Color(red: 0.08, green: 0.13, blue: 0.18)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            RadialGradient(
-                colors: [Color(red: 0.30, green: 0.26, blue: 0.85).opacity(0.24), .clear],
-                center: .topLeading,
-                startRadius: 10,
-                endRadius: 360
-            )
-            RadialGradient(
-                colors: [Color(red: 0.14, green: 0.74, blue: 0.68).opacity(0.18), .clear],
-                center: .bottomTrailing,
-                startRadius: 10,
-                endRadius: 360
-            )
-        }
-        .ignoresSafeArea()
+/// macOS 原生窗口背景磨砂玻璃材质
+struct VisualEffectBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .hudWindow
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.state = .active
     }
 }
 
-/// 极简“? 使用小贴士”弹窗（CleanMyMac 玻璃风格）
+/// 弹窗与主界面统一的磨砂玻璃渐变背景（支持 10%～100% 透明度调节）
+struct AtmosphericBackgroundView: View {
+    let theme: AppTheme
+    let opacity: Double
+
+    var body: some View {
+        ZStack {
+            VisualEffectBlur()
+
+            ZStack {
+                LinearGradient(
+                    colors: theme.baseColors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [theme.topGlow, .clear],
+                    center: .topLeading,
+                    startRadius: 15,
+                    endRadius: 440
+                )
+                RadialGradient(
+                    colors: [theme.bottomGlow, .clear],
+                    center: .bottomTrailing,
+                    startRadius: 15,
+                    endRadius: 460
+                )
+            }
+            .opacity(opacity)
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.25), value: theme)
+        .animation(.easeOut(duration: 0.12), value: opacity)
+    }
+}
+
+/// 极简“? 使用小贴士”窗口（毛玻璃风格，支持自由拖动）
 struct TipsSheetView: View {
     let lang: AppLanguage
+    let theme: AppTheme
+    let opacity: Double
+    var onClose: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ZStack {
-            SheetAtmosphericBackground()
+            AtmosphericBackgroundView(theme: theme, opacity: opacity)
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(L10n.text("使用小贴士", "Quick Tips", lang: lang))
-                        .font(.title3.bold())
+                        .font(.headline)
                         .foregroundColor(.white)
                     Spacer()
                     Button {
-                        dismiss()
+                        if let onClose = onClose { onClose() } else { dismiss() }
                     } label: {
                         Text(L10n.text("关闭", "Close", lang: lang))
-                            .font(.system(size: 12.5, weight: .medium))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
                             .background(Capsule().fill(Color.white.opacity(0.10)))
                             .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
                             .foregroundColor(.white)
@@ -162,6 +186,7 @@ struct TipsSheetView: View {
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
                 }
+                .padding(.top, 14)
 
                 Rectangle()
                     .fill(Color.white.opacity(0.10))
@@ -236,10 +261,12 @@ struct TipsSheetView: View {
                     }
                 }
             }
-            .padding(22)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
         }
         .preferredColorScheme(.dark)
-        .frame(width: 520, height: 470)
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(width: 480, height: 430)
     }
 
     private func tipCard(title: String, content: String) -> some View {
@@ -265,35 +292,36 @@ struct TipsSheetView: View {
     }
 }
 
-/// 简单设置弹窗（CleanMyMac 玻璃风格 + 版本号与 GitHub 地址 + 自定义测速节点）
+/// 简单设置窗口（毛玻璃风格 + 透明度滑块 + 自由拖动）
 struct SettingsSheetView: View {
     @ObservedObject var manager: PingManager
     @ObservedObject var speedManager: SpeedTestManager
+    var onClose: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     private var lang: AppLanguage { manager.language }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.1"
     }
 
     var body: some View {
         ZStack {
-            SheetAtmosphericBackground()
+            AtmosphericBackgroundView(theme: manager.theme, opacity: manager.glassOpacity)
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(L10n.text("简单设置", "Settings", lang: lang))
-                        .font(.title3.bold())
+                        .font(.headline)
                         .foregroundColor(.white)
                     Spacer()
                     Button {
-                        dismiss()
+                        if let onClose = onClose { onClose() } else { dismiss() }
                     } label: {
                         Text(L10n.text("完成", "Done", lang: lang))
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 5)
                             .background(
                                 Capsule().fill(
                                     LinearGradient(
@@ -308,6 +336,7 @@ struct SettingsSheetView: View {
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
                 }
+                .padding(.top, 14)
 
                 Rectangle()
                     .fill(Color.white.opacity(0.10))
@@ -356,14 +385,15 @@ struct SettingsSheetView: View {
 
                     glassDivider
 
-                    settingRow(title: L10n.text("网络通道选择", "Network Channel", lang: lang)) {
-                        Picker("", selection: $manager.networkChannel) {
-                            ForEach(NetworkChannel.allCases) { ch in
-                                Text(ch.title(lang)).tag(ch)
-                            }
+                    settingRow(title: L10n.text("磨砂玻璃透明度", "Glass Opacity", lang: lang)) {
+                        HStack(spacing: 12) {
+                            Slider(value: $manager.glassOpacity, in: 0.10...1.00, step: 0.05)
+                                .frame(maxWidth: 230)
+                            Text("\(Int(round(manager.glassOpacity * 100)))%")
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.85))
+                                .frame(width: 42, alignment: .trailing)
                         }
-                        .labelsHidden()
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     glassDivider
@@ -378,14 +408,45 @@ struct SettingsSheetView: View {
 
                     glassDivider
 
-                    settingRow(title: L10n.text("界面语言 / Language", "Language / 界面语言", lang: lang)) {
+                    settingRow(title: L10n.text("界面语言", "介面語言", "Language", lang: lang)) {
                         Picker("", selection: $manager.language) {
                             ForEach(AppLanguage.allCases) { item in
-                                Text(item.displayName).tag(item)
+                                Text(item.displayLabel(lang.resolved)).tag(item)
                             }
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 200)
+                        .frame(maxWidth: 270)
+                    }
+
+                    glassDivider
+
+                    settingRow(title: L10n.text("界面氛围色", "介面氛圍色", "Theme", lang: lang)) {
+                        HStack(spacing: 5) {
+                            ForEach(AppTheme.allCases) { themeItem in
+                                let active = manager.theme == themeItem
+                                Button {
+                                    manager.theme = themeItem
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Circle()
+                                            .fill(themeItem.swatchColor)
+                                            .frame(width: 8, height: 8)
+                                        Text(themeItem.title(lang))
+                                            .font(.system(size: 11, weight: active ? .semibold : .regular))
+                                    }
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        Capsule().fill(active ? Color.white.opacity(0.18) : Color.white.opacity(0.06))
+                                    )
+                                    .overlay(
+                                        Capsule().stroke(active ? Color.white.opacity(0.45) : Color.white.opacity(0.10), lineWidth: 1)
+                                    )
+                                    .foregroundColor(active ? .white : .white.opacity(0.75))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
                 }
                 .background(
@@ -437,32 +498,34 @@ struct SettingsSheetView: View {
                     "All settings are saved automatically.",
                     lang: lang
                 ))
-                .font(.caption)
+                .font(.caption2)
                 .foregroundColor(.white.opacity(0.55))
             }
-            .padding(22)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
         }
         .preferredColorScheme(.dark)
-        .frame(width: 570, height: 555)
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(width: 495, height: 470)
     }
 
     private var glassDivider: some View {
         Rectangle()
             .fill(Color.white.opacity(0.08))
             .frame(height: 1)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
     }
 
     private func settingRow<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 10) {
             Text(title)
-                .font(.system(size: 13))
+                .font(.system(size: 12.5))
                 .foregroundColor(.white.opacity(0.88))
-                .frame(width: 165, alignment: .leading)
+                .frame(width: 138, alignment: .leading)
             content()
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7.5)
     }
 }
