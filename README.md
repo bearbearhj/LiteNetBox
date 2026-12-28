@@ -1,8 +1,8 @@
 # LiteNetBox
 
-A lightweight (~850 KB), native macOS (Apple Silicon) SwiftUI network utility box designed for everyday users — featuring CleanMyMac-inspired glass UI and instant **English / 简体中文** switching.
+A lightweight (~850 KB), native macOS (Apple Silicon) SwiftUI network utility box designed for everyday users — featuring a modern frosted-glass UI and instant **English / 简体中文** switching.
 
-一款轻量（仅约 850 KB）、原生适配 macOS（Apple Silicon）的 SwiftUI 网络工具箱，采用 CleanMyMac 风格毛玻璃界面，支持 **简体中文 / English** 一键切换。
+一款轻量（仅约 850 KB）、原生适配 macOS（Apple Silicon）的 SwiftUI 网络工具箱，采用现代毛玻璃风格界面，支持 **简体中文 / English** 一键切换。
 
 ![LiteNetBox Showcase](https://raw.githubusercontent.com/bearbearhj/LiteNetBox/main/docs/showcase.jpg)
 
@@ -35,3 +35,8 @@ swift build -c release
 ## Requirements / 系统要求
 
 - macOS 14.0+ (Apple Silicon)
+
+---
+
+本软件开源，欢迎再构建或者 Fork，但请标明原版出处和作者。  
+This project is open source. Rebuilds and forks are welcome—please credit the original source and author.
