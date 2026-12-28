@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "PingBoxRev",
+    name: "LiteNetBox",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "PingBoxRev", targets: ["PingBoxRev"])
+        .executable(name: "LiteNetBox", targets: ["LiteNetBox"])
     ],
     targets: [
         .executableTarget(
-            name: "PingBoxRev",
-            path: "Sources/PingBoxRev"
+            name: "LiteNetBox",
+            path: "Sources/LiteNetBox"
         )
     ]
 )
