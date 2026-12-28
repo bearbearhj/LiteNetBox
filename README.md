@@ -4,6 +4,8 @@ A lightweight (~850 KB), native macOS (Apple Silicon) SwiftUI network utility bo
 
 一款轻量（仅约 850 KB）、原生适配 macOS（Apple Silicon）的 SwiftUI 网络工具箱，采用 CleanMyMac 风格毛玻璃界面，支持 **简体中文 / English** 一键切换。
 
+![LiteNetBox Showcase](https://raw.githubusercontent.com/bearbearhj/LiteNetBox/main/docs/showcase.jpg)
+
 ---
 
 ## Features (English)
@@ -22,7 +24,7 @@ A lightweight (~850 KB), native macOS (Apple Silicon) SwiftUI network utility bo
 
 ## Related Project / 姊妹项目
 
-- **LiteMark** (简约 Markdown 和文本编辑器 / Minimal Markdown & Text Editor): https://github.com/bearbearhj/LiteMark
+- **LiteMark** (LiteMark 编辑器 / Minimal Markdown & Text Editor): https://github.com/bearbearhj/LiteMark
 
 ## Build from Source / 从源码编译
 
