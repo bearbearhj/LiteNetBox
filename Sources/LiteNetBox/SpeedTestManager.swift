@@ -8,7 +8,7 @@ struct SpeedTestNode: Identifiable, Hashable {
     let url: String
 
     func name(_ lang: AppLanguage) -> String {
-        lang == .zh ? zhName : enName
+        L10n.text(zhName, enName, lang: lang)
     }
 }
 
@@ -28,6 +28,7 @@ final class SpeedTestManager: NSObject, ObservableObject {
     @Published var speedHistory: [Double] = []
     @Published var errorMessage: String? = nil
     @Published var hasFinishedOnce: Bool = false
+    @Published var proxyCheckBanner: String? = nil
 
     private let builtInNodes: [SpeedTestNode] = [
         SpeedTestNode(
@@ -85,35 +86,54 @@ final class SpeedTestManager: NSObject, ObservableObject {
     func evaluationText(_ lang: AppLanguage) -> String {
         let mbps = peakMbps
         if mbps <= 0 {
-            return lang == .zh ? "点击下方按钮开始测试真实下载速度" : "Click Start to test your download speed"
+            return L10n.text("点击下方按钮开始测试真实下载速度", "Click Start to test your download speed", lang: lang)
         } else if mbps >= 300 {
-            return lang == .zh
-                ? "极速宽带（约 \(Int(mbps))M），看 4K 视频、下载大文件飞快"
-                : "Ultra-fast (~\(Int(mbps)) Mbps), great for 4K streaming & large downloads"
+            return L10n.text(
+                "极速宽带（约 \(Int(mbps))M），看 4K 视频、下载大文件飞快",
+                "極速寬頻（約 \(Int(mbps))M），看 4K 影片、下載大檔案飛快",
+                "Ultra-fast (~\(Int(mbps)) Mbps), great for 4K streaming & large downloads",
+                lang: lang
+            )
         } else if mbps >= 80 {
-            return lang == .zh
-                ? "高速流畅（约 \(Int(mbps))M），高清视频与日常下载毫无压力"
-                : "Fast (~\(Int(mbps)) Mbps), smooth HD streaming & everyday downloads"
+            return L10n.text(
+                "高速流畅（约 \(Int(mbps))M），高清视频与日常下载毫无压力",
+                "高速流暢（約 \(Int(mbps))M），高畫質影片與日常下載毫無壓力",
+                "Fast (~\(Int(mbps)) Mbps), smooth HD streaming & everyday downloads",
+                lang: lang
+            )
         } else if mbps >= 20 {
-            return lang == .zh
-                ? "速度一般（约 \(Int(mbps))M），刷网页没问题，大文件下载偏慢"
-                : "Moderate (~\(Int(mbps)) Mbps), fine for browsing, slower for large files"
+            return L10n.text(
+                "速度一般（约 \(Int(mbps))M），刷网页没问题，大文件下载偏慢",
+                "速度一般（約 \(Int(mbps))M），瀏覽網頁沒問題，大檔案下載偏慢",
+                "Moderate (~\(Int(mbps)) Mbps), fine for browsing, slower for large files",
+                lang: lang
+            )
         } else {
-            return lang == .zh
-                ? "当前网速较慢（约 \(String(format: "%.1f", mbps))M），建议检查 Wi-Fi 或切换节点"
-                : "Slow (~\(String(format: "%.1f", mbps)) Mbps), check Wi-Fi or switch node"
+            return L10n.text(
+                "当前网速较慢（约 \(String(format: "%.1f", mbps))M），建议检查 Wi-Fi 或切换节点",
+                "目前網速較慢（約 \(String(format: "%.1f", mbps))M），建議檢查 Wi-Fi 或切換節點",
+                "Slow (~\(String(format: "%.1f", mbps)) Mbps), check Wi-Fi or switch node",
+                lang: lang
+            )
         }
     }
 
-    func startTest() {
+    func startTest(channel: NetworkChannel = .auto, lang: AppLanguage = .system) {
         stopTest()
         let activeNode = nodes.first(where: { $0.id == selectedNodeId }) ?? nodes.first
         guard let node = activeNode,
               let url = URL(string: node.url),
               url.scheme == "http" || url.scheme == "https" else {
-            errorMessage = "测速地址格式无效，请检查设置中的自定义地址"
+            errorMessage = L10n.text("测速地址格式无效，请检查设置中的自定义地址", "Invalid test URL, please check Settings", lang: lang)
             return
         }
+
+        // 自动检验代理状态：有代理走系统代理，无代理走直连
+        let check = NetworkTester.detectSystemProxyStatus()
+        let useProxy = check.hasProxy
+        proxyCheckBanner = useProxy
+            ? L10n.text("当前经过代理测速", "目前經過代理測速", "Testing via System Proxy", lang: lang)
+            : L10n.text("当前为直连测速", "目前為直連測速", "Testing via Direct Connection", lang: lang)
 
         currentActiveURL = url
         errorMessage = nil
@@ -126,11 +146,14 @@ final class SpeedTestManager: NSObject, ObservableObject {
         speedHistory = []
         counter.reset()
 
-        let config = URLSessionConfiguration.ephemeral
+        let config = useProxy ? URLSessionConfiguration.default : URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = durationSec + 5
+        if !useProxy {
+            config.connectionProxyDictionary = [:]
+        }
 
         let delegateProxy = StreamDelegateProxy(
             onBytes: { [counter] bytesCount in
