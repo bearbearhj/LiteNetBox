@@ -416,7 +416,7 @@ struct SettingsSheetView: View {
 
                     glassDivider
 
-                    settingRow(title: L10n.text("简约 Markdown 和文本编辑器", "Markdown & Text Editor", lang: lang)) {
+                    settingRow(title: L10n.text("LiteMark 编辑器", "LiteMark Editor", lang: lang)) {
                         Link("https://github.com/bearbearhj/LiteMark",
                              destination: URL(string: "https://github.com/bearbearhj/LiteMark")!)
                         .font(.system(size: 12.5))
