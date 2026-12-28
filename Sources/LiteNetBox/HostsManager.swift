@@ -144,7 +144,7 @@ final class HostsManager: ObservableObject {
     func addNewProfile(lang: AppLanguage) {
         let count = profiles.filter { !$0.isSystem }.count + 1
         let newId = UUID().uuidString
-        let name = lang == .zh ? "自定义方案 \(count)" : "Custom \(count)"
+        let name = L10n.text("自定义方案 \(count)", "自訂方案 \(count)", "Custom \(count)", lang: lang)
         let profile = HostProfile(id: newId, name: name, content: "", isEnabled: true, isSystem: false)
         profiles.append(profile)
         selectedProfileId = newId
@@ -214,7 +214,7 @@ final class HostsManager: ObservableObject {
         } catch {
             isApplying = false
             isSuccessMessage = false
-            statusMessage = lang == .zh ? "准备临时文件失败：\(error.localizedDescription)" : "Failed to prepare file: \(error.localizedDescription)"
+            statusMessage = L10n.text("准备临时文件失败：\(error.localizedDescription)", "Failed to prepare file: \(error.localizedDescription)", lang: lang)
             return
         }
 
@@ -234,12 +234,12 @@ final class HostsManager: ObservableObject {
                 self.isApplying = false
                 if let msg = errMessage {
                     self.isSuccessMessage = false
-                    self.statusMessage = lang == .zh ? "未应用：\(msg)" : "Not applied: \(msg)"
+                    self.statusMessage = L10n.text("未应用：\(msg)", "未套用：\(msg)", "Not applied: \(msg)", lang: lang)
                 } else {
                     self.hasPendingChanges = false
                     self.refreshLiveSystemHostProfile()
                     self.isSuccessMessage = true
-                    self.statusMessage = lang == .zh ? "已成功应用到系统 Hosts 并刷新 DNS 缓存！" : "Applied to /etc/hosts and flushed DNS cache!"
+                    self.statusMessage = L10n.text("已成功应用到系统 Hosts 并刷新 DNS 缓存！", "Applied to /etc/hosts and flushed DNS cache!", lang: lang)
                 }
             }
         }
