@@ -9,9 +9,15 @@ final class PingManager: ObservableObject {
     @Published var selectedGroupId: String = "cn"
     @Published var rawInputText: String = ""
 
-    // 4 个核心设置项 + 界面语言（自动保存）
-    @Published var language: AppLanguage = .zh {
+    // 4 个核心设置项 + 界面语言 + 氛围色（自动保存）
+    @Published var language: AppLanguage = .system {
         didSet { defaults.set(language.rawValue, forKey: "PingBoxRev.language") }
+    }
+    @Published var theme: AppTheme = .twilightPurple {
+        didSet { defaults.set(theme.rawValue, forKey: "LiteNetBox.theme") }
+    }
+    @Published var glassOpacity: Double = 0.85 {
+        didSet { defaults.set(glassOpacity, forKey: "LiteNetBox.glassOpacity") }
     }
     @Published var testCount: Int = 5 {
         didSet { defaults.set(testCount, forKey: "PingBoxRev.testCount") }
@@ -33,6 +39,7 @@ final class PingManager: ObservableObject {
     @Published var rows: [PingResultRow] = []
     @Published var isRunning: Bool = false
     @Published var sortOrder: [KeyPathComparator<PingResultRow>] = []
+    @Published var proxyCheckBanner: String? = nil
 
     private var currentTask: Task<Void, Never>?
     private var singleTasks: [String: Task<Void, Never>] = [:]
@@ -45,6 +52,14 @@ final class PingManager: ObservableObject {
         if let langRaw = defaults.string(forKey: "PingBoxRev.language"),
            let lang = AppLanguage(rawValue: langRaw) {
             language = lang
+        }
+        if let themeRaw = defaults.string(forKey: "LiteNetBox.theme"),
+           let t = AppTheme(rawValue: themeRaw) {
+            theme = t
+        }
+        if defaults.object(forKey: "LiteNetBox.glassOpacity") != nil {
+            let val = defaults.double(forKey: "LiteNetBox.glassOpacity")
+            glassOpacity = min(max(val, 0.10), 1.00)
         }
         if defaults.object(forKey: "PingBoxRev.testCount") != nil {
             testCount = defaults.integer(forKey: "PingBoxRev.testCount")
@@ -181,7 +196,11 @@ final class PingManager: ObservableObject {
 
         isRunning = true
         let mode = pingMode
-        let channel = networkChannel
+        let check = NetworkTester.detectSystemProxyStatus()
+        let channel: NetworkChannel = check.hasProxy ? .auto : .physicalDirect
+        proxyCheckBanner = check.hasProxy
+            ? L10n.text("当前经过代理测速", "目前經過代理測速", "Testing via System Proxy", lang: language)
+            : L10n.text("当前为直连测速", "目前為直連測速", "Testing via Direct Connection", lang: language)
         let timeout = timeoutMs
         let count = testCount
         let continuous = isContinuous
@@ -337,19 +356,20 @@ final class PingManager: ObservableObject {
 
     func exportCSV() {
         let lang = language
+        let isEn = lang.resolved == .en
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType.commaSeparatedText]
-        panel.nameFieldStringValue = lang == .zh ? "PingBoxRev_测速结果.csv" : "PingBoxRev_Results.csv"
+        panel.nameFieldStringValue = isEn ? "LiteNetBox_Results.csv" : "LiteNetBox_测速结果.csv"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            var csv = lang == .zh
-                ? "网址/IP,备注,连接地址(IP),代理接管,成功/总数,丢包率,最快(ms),最慢(ms),平均(ms),状态\n"
-                : "Host/IP,Note,Resolved IP,Proxy Hijacked,Success/Total,Loss Rate,Min(ms),Max(ms),Avg(ms),Status\n"
+            var csv = isEn
+                ? "Host/IP,Note,Resolved IP,Proxy Hijacked,Success/Total,Loss Rate,Min(ms),Max(ms),Avg(ms),Status\n"
+                : "网址/IP,备注,连接地址(IP),代理接管,成功/总数,丢包率,最快(ms),最慢(ms),平均(ms),状态\n"
             for row in self.rows {
                 let minStr = row.minMs.map { String(format: "%.1f", $0) } ?? "-"
                 let maxStr = row.maxMs.map { String(format: "%.1f", $0) } ?? "-"
                 let avgStr = row.avgMs.map { String(format: "%.1f", $0) } ?? "-"
-                let proxyStr = row.isProxyHijacked ? (lang == .zh ? "是" : "Yes") : (lang == .zh ? "否" : "No")
+                let proxyStr = row.isProxyHijacked ? (isEn ? "Yes" : "是") : (isEn ? "No" : "否")
                 let line = "\"\(row.entry.displayAddress)\",\"\(row.entry.note)\",\"\(row.resolvedIP)\",\"\(proxyStr)\",\"\(row.successCount)/\(row.totalCount)\",\"\(String(format: "%.0f%%", row.lossRate))\",\"\(minStr)\",\"\(maxStr)\",\"\(avgStr)\",\"\(row.status.label(lang))\"\n"
                 csv.append(line)
             }
