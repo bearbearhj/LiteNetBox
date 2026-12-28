@@ -10,10 +10,10 @@ enum MainTab: String, CaseIterable, Identifiable {
 
     func title(_ lang: AppLanguage) -> String {
         switch self {
-        case .list: return lang == .zh ? "测速列表" : "Test List"
-        case .results: return lang == .zh ? "测速结果" : "Results"
-        case .speedTest: return lang == .zh ? "宽带测速" : "Speed Test"
-        case .hosts: return lang == .zh ? "Host 管理" : "Hosts"
+        case .list: return L10n.text("测速列表", "Test List", lang: lang)
+        case .results: return L10n.text("测速结果", "Results", lang: lang)
+        case .speedTest: return L10n.text("宽带测速", "Speed Test", lang: lang)
+        case .hosts: return L10n.text("Host 管理", "Hosts", lang: lang)
         }
     }
 
@@ -42,9 +42,8 @@ struct ContentView: View {
     @StateObject private var hostsManager = HostsManager()
 
     @State private var selectedTab: MainTab = .list
-    @State private var showTips = false
-    @State private var showSettings = false
     @State private var selectedRowIds = Set<PingResultRow.ID>()
+    private let windowPresenter = AuxiliaryWindowPresenter()
 
     // Host 快速添加表单状态
     @State private var quickIP: String = ""
@@ -82,43 +81,13 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 620, minHeight: 420)
-        .sheet(isPresented: $showTips) {
-            TipsSheetView(lang: lang)
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsSheetView(manager: manager, speedManager: speedManager)
-        }
     }
 
     // MARK: - 氛围渐变背景
     private var atmosphericBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.08, green: 0.09, blue: 0.15),
-                    Color(red: 0.11, green: 0.10, blue: 0.20),
-                    Color(red: 0.07, green: 0.13, blue: 0.18)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            RadialGradient(
-                colors: [Color(red: 0.35, green: 0.25, blue: 0.85).opacity(0.28), .clear],
-                center: .topLeading,
-                startRadius: 20,
-                endRadius: 440
-            )
-
-            RadialGradient(
-                colors: [Color(red: 0.12, green: 0.72, blue: 0.68).opacity(0.20), .clear],
-                center: .bottomTrailing,
-                startRadius: 20,
-                endRadius: 480
-            )
-        }
-        .ignoresSafeArea()
+        AtmosphericBackgroundView(theme: manager.theme, opacity: manager.glassOpacity)
     }
 
     // MARK: - 左侧极简毛玻璃边栏
@@ -141,7 +110,7 @@ struct ContentView: View {
                         .foregroundColor(.white.opacity(0.55))
                 }
             }
-            .padding(.top, 26)
+            .padding(.top, 36)
             .padding(.horizontal, 14)
             .padding(.bottom, 6)
 
@@ -192,14 +161,14 @@ struct ContentView: View {
                     title: L10n.text("设置", "Settings", lang: lang),
                     icon: "slider.horizontal.3"
                 ) {
-                    showSettings = true
+                    windowPresenter.showSettings(manager: manager, speedManager: speedManager)
                 }
 
                 sidebarUtilityButton(
                     title: L10n.text("使用小贴士", "Quick Tips", lang: lang),
                     icon: "questionmark.circle"
                 ) {
-                    showTips = true
+                    windowPresenter.showTips(manager: manager)
                 }
             }
             .padding(.horizontal, 10)
@@ -308,7 +277,7 @@ struct ContentView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.top, 22)
+        .padding(.top, 14)
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
     }
@@ -334,7 +303,7 @@ struct ContentView: View {
                         dotColor: ResultStatus.bad.color
                     )
                 }
-                .padding(.top, 22)
+                .padding(.top, 14)
                 .padding(.horizontal, 20)
             }
 
@@ -488,7 +457,7 @@ struct ContentView: View {
                     .font(.system(size: 11.5))
                     .foregroundColor(.white.opacity(0.5))
             }
-            .padding(.top, 22)
+            .padding(.top, 14)
             .padding(.horizontal, 24)
 
             Spacer()
@@ -547,6 +516,20 @@ struct ContentView: View {
             }
             .padding(.horizontal, 24)
 
+            if let banner = speedManager.proxyCheckBanner {
+                HStack(spacing: 6) {
+                    Image(systemName: "network.badge.shield.half.filled")
+                        .font(.caption)
+                        .foregroundColor(Color(red: 0.35, green: 0.78, blue: 1.0))
+                    Text(banner)
+                        .font(.caption)
+                        .foregroundColor(.white.opacity(0.75))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.white.opacity(0.07)))
+            }
+
             if let err = speedManager.errorMessage {
                 Text(err)
                     .font(.caption)
@@ -565,7 +548,7 @@ struct ContentView: View {
                     if speedManager.isTesting {
                         speedManager.stopTest()
                     } else {
-                        speedManager.startTest()
+                        speedManager.startTest(channel: manager.networkChannel, lang: lang)
                     }
                 } label: {
                     HStack(spacing: 8) {
@@ -638,7 +621,7 @@ struct ContentView: View {
                     .help(L10n.text("删除当前方案", "Delete Profile", lang: lang))
                 }
             }
-            .padding(.top, 20)
+            .padding(.top, 14)
 
             // 方案标签与开关列表
             ScrollView(.horizontal, showsIndicators: false) {
@@ -864,6 +847,17 @@ struct ContentView: View {
     // MARK: - 底部操作栏（网址列表 / 测速结果）
     private var bottomBarView: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let banner = manager.proxyCheckBanner {
+                HStack(spacing: 6) {
+                    Image(systemName: "network.badge.shield.half.filled")
+                        .foregroundColor(Color(red: 0.35, green: 0.78, blue: 1.0))
+                        .font(.caption)
+                    Text(banner)
+                        .font(.caption)
+                        .foregroundColor(.white.opacity(0.72))
+                }
+            }
+
             if manager.hasAnyProxyHijacked {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -981,5 +975,61 @@ struct ContentView: View {
 private extension PingResultRow {
     var sortableAvgMs: Double {
         avgMs ?? 999_999.0
+    }
+}
+
+@MainActor
+private final class AuxiliaryWindowPresenter {
+    private var settingsWindow: NSWindow?
+    private var tipsWindow: NSWindow?
+
+    func showSettings(manager: PingManager, speedManager: SpeedTestManager) {
+        if let win = settingsWindow, win.isVisible {
+            win.makeKeyAndOrderFront(nil)
+            return
+        }
+        let win = makeFloatingWindow(size: NSSize(width: 495, height: 470))
+        let rootView = SettingsSheetView(manager: manager, speedManager: speedManager) { [weak win] in
+            win?.close()
+        }
+        win.contentView = NSHostingView(rootView: rootView)
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        self.settingsWindow = win
+    }
+
+    func showTips(manager: PingManager) {
+        if let win = tipsWindow, win.isVisible {
+            win.makeKeyAndOrderFront(nil)
+            return
+        }
+        let win = makeFloatingWindow(size: NSSize(width: 480, height: 430))
+        let rootView = TipsSheetView(
+            lang: manager.language,
+            theme: manager.theme,
+            opacity: manager.glassOpacity
+        ) { [weak win] in
+            win?.close()
+        }
+        win.contentView = NSHostingView(rootView: rootView)
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        self.tipsWindow = win
+    }
+
+    private func makeFloatingWindow(size: NSSize) -> NSWindow {
+        let win = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        win.titlebarAppearsTransparent = true
+        win.titleVisibility = .hidden
+        win.isMovableByWindowBackground = true
+        win.isReleasedWhenClosed = false
+        win.backgroundColor = .clear
+        win.isOpaque = false
+        return win
     }
 }
